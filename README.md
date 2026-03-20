@@ -182,6 +182,20 @@ In *Preferences → Package Settings → LSP → Settings*, add:
 
 ---
 
+## Syntax highlighting
+
+The `grammars/` directory contains syntax highlighting definitions for several editors. Copy or symlink the relevant file(s) into your editor's configuration.
+
+| Editor | File | Notes |
+|---|---|---|
+| **Vim / Neovim** | `grammars/vim/` | Drop the `ftdetect/`, `ftplugin/`, and `syntax/` subdirectories into `~/.vim/` or `~/.config/nvim/` |
+| **Emacs** | `grammars/emacs/skir-mode.el` | Load or `require` this file in your Emacs config |
+| **Helix** | `grammars/helix/languages.toml` | Merge into `~/.config/helix/languages.toml` |
+| **Sublime Text** | `grammars/sublime/skir.sublime-syntax` | Copy to your Sublime Text `Packages/User/` directory |
+| **TextMate / VS Code** | `grammars/textmate/skir.tmLanguage.json` | Use as a TextMate grammar or bundle into a VS Code extension |
+
+---
+
 ## How it works
 
 The server scans the workspace for:
