@@ -1158,7 +1158,7 @@ function findDeclarationNameAtPosition(
   module: Module,
   position: number,
 ): Token | null {
-  const contains = (t: Token) =>
+  const contains = (t: Token): boolean =>
     t.position <= position && position < t.position + t.text.length;
 
   function searchRecord(record: {
@@ -1393,7 +1393,7 @@ connection.onPrepareRename((params) => {
   const offset = getOffset(uri, params.position);
   try {
     return engine.prepareRename(uri, offset);
-  } catch (e) {
+  } catch (_e) {
     // LSP spec says return ResponseError or null to indicate not renameable.
     return null;
   }
