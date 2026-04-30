@@ -97,6 +97,21 @@ interface SkirConfigBundle {
   yamlContent: FileContent;
 }
 
+interface MutableErrorsAndWarnings {
+  readonly errors: SkirError[];
+  readonly warnings: SkirError[];
+}
+
+interface ErrorsAndWarnings {
+  readonly errors: readonly SkirError[];
+  readonly warnings: readonly SkirError[];
+}
+
+const ERRORS_WARNINGS: ReadonlyArray<keyof ErrorsAndWarnings> = [
+  "errors",
+  "warnings",
+];
+
 // ─── PositionTracker ──────────────────────────────────────────────────────────
 
 /**
@@ -228,7 +243,7 @@ class Workspace {
     if (oldDependencies) {
       const moduleUris = new Set<string>();
       for (const error of oldDependencies.moduleSet.errors) {
-        moduleUris.add(this.getModuleUriForToken(error.token));
+        moduleUris.add(this.getModuleForToken(error.token).moduleUri);
       }
       for (const uri of moduleUris) {
         this.sendDiagnostics(uri, []);
@@ -241,13 +256,18 @@ class Workspace {
     let dependenciesInSync: boolean;
 
     if (dependencies) {
-      const modulePathToErrors = new Map<string, SkirError[]>();
-      for (const error of dependencies.moduleSet.errors) {
-        if (error.errorIsInOtherModule) continue;
-        const modulePath = error.token.line.modulePath;
-        const existing = modulePathToErrors.get(modulePath) ?? [];
-        if (existing.length === 0) modulePathToErrors.set(modulePath, existing);
-        existing.push(error);
+      const modulePathToErrors = new Map<string, MutableErrorsAndWarnings>();
+      for (const errorsOrWarnings of ERRORS_WARNINGS) {
+        for (const error of dependencies.moduleSet[errorsOrWarnings]) {
+          if (error.errorIsInOtherModule) continue;
+          const { modulePath } = this.getModuleForToken(error.token);
+          let moduleErrors = modulePathToErrors.get(modulePath);
+          if (!moduleErrors) {
+            moduleErrors = { errors: [], warnings: [] };
+            modulePathToErrors.set(modulePath, moduleErrors);
+          }
+          moduleErrors[errorsOrWarnings].push(error);
+        }
       }
       for (const [
         modulePath,
@@ -265,7 +285,10 @@ class Workspace {
         };
         this.dependencyModules.set(modulePath, moduleBundle);
         newModules.push(moduleBundle);
-        const errors = modulePathToErrors.get(modulePath) ?? [];
+        const errors = modulePathToErrors.get(modulePath) ?? {
+          errors: [],
+          warnings: [],
+        };
         this.sendDiagnostics(
           moduleUri,
           errorsToDiagnostics(errors, moduleBundle),
@@ -363,7 +386,7 @@ class Workspace {
 
       const moduleSet = ModuleSet.compile(
         moduleMap,
-        this.lastResolvedModuleSet,
+        this.lastResolvedModuleSet ?? "no-cache",
         "lenient",
       );
 
@@ -375,12 +398,16 @@ class Workspace {
         const errors = parsedModule.errors.filter(
           (e) => !e.errorIsInOtherModule,
         );
+        const warnings = parsedModule.warnings ?? [];
         anyError = anyError || errors.length > 0;
         const { moduleWorkspace } = bundle;
         if (moduleWorkspace) {
           moduleWorkspace.astTree = parsedModule.result;
         }
-        this.sendDiagnostics(bundle.uri, errorsToDiagnostics(errors, bundle));
+        this.sendDiagnostics(
+          bundle.uri,
+          errorsToDiagnostics({ errors, warnings }, bundle),
+        );
       }
       this.lastResolvedModuleSet = moduleSet;
 
@@ -425,8 +452,15 @@ class Workspace {
     );
   }
 
-  private getModuleUriForToken(token: Token): string {
-    return this.modulePathToUri(token.line.modulePath);
+  private getModuleForToken(token: Token): {
+    readonly modulePath: string;
+    readonly moduleUri: string;
+  } {
+    const { modulePath } = token.line;
+    return {
+      modulePath,
+      moduleUri: this.modulePathToUri(modulePath),
+    };
   }
 
   moduleUriToPath(uri: string): string {
@@ -627,7 +661,7 @@ class SkirEngine {
             }
           }
           this.setDependencies(ws, {
-            moduleSet: ModuleSet.compile(depMap),
+            moduleSet: ModuleSet.compile(depMap, "no-cache", "strict"),
             jsonContent: content,
             packages,
           });
@@ -901,7 +935,10 @@ class SkirEngine {
     const bundle = this.moduleBundles.get(uri);
     if (!bundle?.moduleWorkspace?.modulePath) return [];
     const { modulePath } = bundle.moduleWorkspace;
-    const { textEdits } = formatModule(bundle.content.content, modulePath);
+    const { textEdits } = formatModule({
+      sourceCode: bundle.content.content,
+      modulePath,
+    });
     return textEdits.map((e) =>
       TextEdit.replace(
         makeRange(
@@ -1110,14 +1147,24 @@ function startEndToLineChar(
 }
 
 function errorsToDiagnostics(
-  errors: readonly SkirError[],
+  errors: ErrorsAndWarnings,
   bundle: ModuleBundle,
 ): Diagnostic[] {
-  return errors.map((err) => ({
+  const errorToDiagnostic = (
+    err: SkirError,
+    severity: DiagnosticSeverity,
+  ): Diagnostic => ({
     range: tokenToRange(err.token, bundle.positionTracker),
     message: err.message || `expected: ${err.expected}`,
-    severity: DiagnosticSeverity.Error,
-  }));
+    severity,
+  });
+  return errors.errors
+    .map((err) => errorToDiagnostic(err, DiagnosticSeverity.Error))
+    .concat(
+      errors.warnings.map((warn) =>
+        errorToDiagnostic(warn, DiagnosticSeverity.Warning),
+      ),
+    );
 }
 
 function configErrorsToDiagnostics(

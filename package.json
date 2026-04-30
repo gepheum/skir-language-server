@@ -1,6 +1,6 @@
 {
   "name": "skir-language-server",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Language Server Protocol implementation for the Skir schema language (Vim, Neovim, Emacs, ...)",
   "homepage": "https://skir.build/",
   "repository": {
@@ -29,8 +29,8 @@
   },
   "dependencies": {
     "glob": "^11.0.0",
-    "skir": "^1.1.16",
-    "skir-internal": "0.2.17",
+    "skir": "^1.2.11",
+    "skir-internal": "0.2.21",
     "vscode-languageserver": "^9.0.1",
     "vscode-languageserver-textdocument": "^1.0.11"
   },
